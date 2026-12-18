@@ -1,11 +1,26 @@
 ;#######################################################################
 ; Xmodem Routines
 ;#######################################################################
+; Every error or cancel ends in XERROR: it sends CAN CAN so the other
+; side stops, waits for a key and returns to the menu.
+; Error letters: X = cancelled by the other side, U = cancelled by user
+; (CLR/HOME), N = block out of sequence, M = program too big, E = empty.
 
 ;-----------------------------------------------------------------------
 ; Receive a byte over the serial connection.
+; CLR/HOME on the keyboard cancels the transfer.
 RXBYTE SUBROUTINE
 .norx
+	LDA	KBDNEW
+	BEQ	.nokey
+	LDA	#0
+	STA	KBDNEW		; acknowledge the keypress
+	LDA	KBDBYTE
+	CMP	#$F0		; CLR/HOME (menu key)?
+	BNE	.nokey
+	LDA	#"U"
+	JMP	XERROR
+.nokey
 	LDX	RXBUFR
 	CPX	RXBUFW
 	BEQ	.norx
@@ -22,7 +37,7 @@ RXFLUSH SUBROUTINE
 	CPX	RXBUFW
 	BEQ	.rxempty	; loop till flushed
 	INC	RXBUFR		; acknowledge byte by incrementing
-	JMP	.rxflush	
+	JMP	.rxflush
 .rxempty
 	RTS
 
@@ -33,13 +48,13 @@ XINITRX SUBROUTINE
 	STA	XBLK		; reset block number to first block
 	LDA	#0
 	STA	XFINAL		; reset XMODEM final byte of transmission flag.
-	STA	XABRT		; reset the abort flag
 	LDA	#"C"
 	JSR	SENDCH
 	RTS
 
 ;-----------------------------------------------------------------------
-; Receive a block via XMODEM.
+; Receive the next block via XMODEM into XBUF.
+; Returns with XFINAL set if the sender ended the transfer (EOT).
 XRECV SUBROUTINE
 .xrxstart
 	LDA	#0
@@ -47,63 +62,41 @@ XRECV SUBROUTINE
 	STA	XCRC+1
 
 	JSR	RXBYTE
-
-	CMP	#$1B		; ESC character
-	BNE	.xrx
-	LDA	#1
-	STA	XABRT		; set abort flag
-	LDA	#"X"
-	JMP	XERROR
-.xrx
 	CMP	#$01		; SOH character
 	BEQ	.xrxdata0
-	CMP #$04		; EOT character
-	BNE	.xrxretry
-	; EOT recieved
-	LDA	#1
-	STA	XFINAL
-	JSR	RXFLUSH		; flush RX buffer
-	JMP	XACK		; send ACK and return
+	CMP	#$04		; EOT character
+	BEQ	.xrxeot
+	CMP	#$18		; CAN character
+	BEQ	.xrxabort
+	CMP	#$1B		; ESC character
+	BEQ	.xrxabort
 .xrxretry
 	JSR	RXFLUSH
 	LDA	#$15		; NAK character
 	JSR	SENDCH
-	; After sending NAK, check for keypress on terminal
-.rxkey
-	LDA	KBDNEW
-	BEQ	.norxkey
-	LDA	#$0
-	STA	KBDNEW
-	LDA	KBDBYTE
-	BMI	.rxtrmkey	; Key's above $80 are special keys for the terminal
-.rxtrmkey
-	CMP	#$F0		; $F0 - Menu key
-	BEQ	.rxmenu
-.norxkey
 	JMP	.xrxstart
+.xrxabort
+	LDA	#"X"
+	JMP	XERROR
+.xrxeot
+	LDA	#1
+	STA	XFINAL
+	JSR	RXFLUSH		; flush RX buffer
+	LDA	#$06		; ACK character
+	JMP	SENDCH		; send ACK and return
 .xrxdata0
 	LDY	#0
 .xrxdata1
 	JSR	RXBYTE
 	STA	XBUF,Y
 	INY
-	CPY	#$84		; received entire block of 133 bytes?
+	CPY	#$84		; received entire block of 132 bytes?
 	BNE	.xrxdata1
 	; we have received the full block into XBUF
-	LDY	#0
-	LDA	XBUF,Y		; get block number
-	CMP	XBLK
-	BEQ .xrxblockchksm
-	LDA	#"N"
-	JMP	XERROR
-.xrxblockchksm
+	LDA	XBUF		; block number
 	EOR	#$FF
-	INY
-	CMP	XBUF,Y		; compare block number checksum
-	BEQ	.xrxblockdata0
-	LDA	#"K"
-	JMP	XERROR
-.xrxblockdata0
+	CMP	XBUF+1		; must match its complement
+	BNE	.xrxretry	; damaged header: ask for the block again
 	LDY	#2
 .xrxblockdata1
 	LDA	XBUF,Y
@@ -119,12 +112,20 @@ XRECV SUBROUTINE
 	LDA	XBUF,Y
 	CMP	XCRC
 	BNE	.xrxretry
-	; At this point, we have a good block of data in XBLK	
-	JMP	XACK
-.rxmenu
-	LDX	#1
-	STX	XABRT
-	RTS
+	; good block: is it the one we expect?
+	LDA	XBUF
+	CMP	XBLK
+	BEQ	XACK		; yes: ACK it, caller stores it
+	CLC
+	ADC	#1
+	CMP	XBLK		; the one before? Sender missed our ACK
+	BNE	.xrxseq
+	LDA	#$06		; ACK it again and skip it
+	JSR	SENDCH
+	JMP	.xrxstart
+.xrxseq
+	LDA	#"N"
+	JMP	XERROR
 
 ;-----------------------------------------------------------------------
 ; Acknowledge receipt of XMODEM block.
@@ -151,8 +152,11 @@ XINITTX SUBROUTINE
 	; received the "C" byte to begin the transfer
 	RTS
 .xesctx
+	CMP	#$18		; CAN character
+	BEQ	.xabort
 	CMP	#$1B		; ESC character
 	BNE	.xinittx
+.xabort
 	LDA	#"X"
 	JMP	XERROR
 
@@ -165,7 +169,7 @@ XSEND SUBROUTINE
 	LDA	XFINAL
 	CMP	#1
 	BNE	.xsendmore
-.xsendfinal	
+.xsendfinal
 	INX
 	CPX	#$82		; buffer contain 128 bytes?
 	BEQ	.xmit		; yes, then fetch CRC
@@ -232,7 +236,7 @@ XMIT SUBROUTINE
 ;	JSR	HEXOUT
 
 	INC	XBUFIX
-	LDX	XBUFIX	
+	LDX	XBUFIX
 	CPX	#$84		; sent final byte?
 	BNE	.xsend
 
@@ -255,6 +259,8 @@ XMIT SUBROUTINE
 .xnak
 	CMP	#$15		; NAK character
 	BEQ	.xerror
+	CMP	#$18		; CAN character
+	BEQ	.xabort
 	CMP	#$1B		; ESC character
 	BEQ	.xabort
 .xerror
@@ -311,16 +317,25 @@ FINDXCRC SUBROUTINE
 	RTS
 
 ;-----------------------------------------------------------------------
-; Flush RX buffer, print error, and return.
+; Print the error, stop the other side, wait for a key, back to menu.
+; A - error indicator character
 XERROR SUBROUTINE
 	JSR	PRINTCH		; Print the error indicator character in A
-	LDA	#" "
-	JSR	PRINTCH
-	JSR	RXFLUSH
 	LDA	#<X_ERROR
 	LDY	#>X_ERROR
 	JSR	PRINTSTR
-	RTS
+	LDA	#$18		; CAN CAN tells the other side to stop
+	JSR	SENDCH
+	LDA	#$18
+	JSR	SENDCH
+.key
+	LDA	KBDNEW		; wait for a key so the message can be read
+	BEQ	.key
+	LDA	#0
+	STA	KBDNEW
+	LDX	SP		; drop whatever transfer we were inside of
+	TXS
+	JMP	START		; and go back to the menu
 
 ;-----------------------------------------------------------------------
 ; XMODEM Control Characters
@@ -374,4 +389,4 @@ XCRCHI
 	DC.B	$EF,$FF,$CF,$DF,$AF,$BF,$8F,$9F,$6E,$7E,$4E,$5E,$2E,$3E,$0E,$1E
 
 X_ERROR
-	DC.B    "XMODEM ERROR!",0
+	DC.B    " XMODEM ERROR! PRESS A KEY",0

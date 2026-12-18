@@ -1,6 +1,6 @@
 ;-----------------------------------------------------------------------
 ; PETTerm
-; Version 0.7.0
+; Version 0.7.1
 ;
 ; A bit-banged full duplex serial terminal for the PET 2001 computers,
 ; including those running BASIC 1. 
@@ -182,25 +182,36 @@
 ;     It is currently written to use XMODEM-CRC, for which each block contains 128 bytes
 ;     of data with a 16-bit CRC at the end.
 ;
+; 0.7.1 (fork: github.com/pawal/PETTERM)
+;
+;     Bug fixes, found and made with the help of an LLM (Claude):
+;
+;   - XMODEM never worked in the BASIC builds at $0960 (default and 8K):
+;     their variables sat at $1AFF, inside the program, on top of the CRC
+;     table. Variables now follow the code, the 133-byte packet buffer is
+;     in cassette buffer #1 ($027A), and the build fails if they would
+;     pass the top of RAM.
+;   - [X] EXIT returns to BASIC at once. It used to wait for the next key,
+;     and send that key to the host first.
+;   - XMODEM load: a repeated block (sender missed our ACK) is ACKed and
+;     skipped instead of stored twice; the last block is no longer stored
+;     twice; a damaged block header is NAKed. Loads always start at $0401
+;     and stop with an error before they would overwrite PETTERM.
+;   - XMODEM load and save: CLR/HOME cancels. Every error sends CAN CAN,
+;     waits for a key and returns to the menu (they used to hang).
+;   - BASIC's end-of-program pointers are set right after a load. The old
+;     check at exit looked only at the low byte and missed 1 load in 256.
+;   - ANSI: OS strings (window titles) end on BEL as well as ESC \, and a
+;     stray ESC \ no longer hides all further output.
+;   - ANSI: insert/delete characters (ESC[n@, ESC[nP) stay within the line.
+;     ESC[nd and ESC[n` no longer move the cursor one column/row too far.
+;   - Uppercase Z (and lowercase z in inverse mode) display correctly.
+;   - tests/test_petterm.py runs PETTERM in a 6502 emulator (make test).
 ;
 ; Written for the DASM assembler
 ;----------------------------------------------------------------------- 
 	PROCESSOR 6502
 
-;-----------------------------------------------------------------------
-; Zero page definitions
-; Originally in zero page memory, these variables have been moved to
-; program memory. For any needed to be zero page for indirect, indexed
-; addressing mode, we have now located these explictly in constants.s.
-
-;-----------------------------------------------------------------------
-	SEG.U	VARS
-	RORG	MYRORG		; RORG location for this memory segment
-	
-	INCLUDE	"vars.s"
-	
-	REND
-;-----------------------------------------------------------------------
 
 ; RX Ring buffer takes up whole of page 3 ($3xx)
 
@@ -358,7 +369,6 @@ INIT	SUBROUTINE
 	LDA	#0
 	STA	LOADB
 	STA	SAVEB
-	STA	EOB
     ENDIF
 	
 	JSR	SERINIT
@@ -371,7 +381,10 @@ START	SUBROUTINE
 
 .remenu
 	JSR	DOMENU
-	
+	LDA	EXITFLG		; [X] chosen in the menu?
+	BEQ	.stay
+	JMP	.done		; Yes: back to BASIC now
+.stay
 	JSR	SERINIT		; Re-initialize serial based on menu choices
 	
 	JSR	CASEINIT	; Setup for Mixed or UPPER case 
@@ -451,10 +464,6 @@ START	SUBROUTINE
 	STA	TXBYTE
 	LDA	#$FF
 	STA	TXNEW		; Signal to transmit
-
-	LDA 	#1
-	CMP	EXITFLG
-	BEQ	.done
 .nokey
 	JMP	.loop
 
@@ -503,70 +512,6 @@ START	SUBROUTINE
 	JSR	RESETIO
 	;JSR	INIT_SCR
 	CLI
-
-    IFCONST BASIC
-
-	; Next, move the Start of Variables, Start of Arrays, and
-	; End of Arrays Location to the end of any BASIC programs
-	; now in memory. This is essential if we loaded a new
-	; BASIC program via PETTERM.
-
-	; Load the current End of Basic Location
-	LDX	EOB		; Load End of Basic Location
-	CPX	#0		; Check if it changed from loading a BASIC program
-	BEQ	.doneEOB
-
-	; Check SOB pointer location to determine if we are running 
-	; BASIC1 or BASIC2/4. If you don't find $0401 in the
-	; BASIC 1 SOB Pointer Location, then assume BASIC 2/4.
-
-	LDX	$007A
-	CPX	#$01
-	BNE	.done4
-	LDX	$007B
-	CPX	#$04
-	BNE	.done4
-
-	; We found $0401 in $7A/$7B, so assume we're running BASIC 1.
-
-	; Load the current End of Basic Location
-	LDX	EOB		; Load End of Basic Location
-
-	; Set the new SOV, SOA, and EOA values.
-	STX	BAS1_SOV	; Set New Start of Variables
-	STX	BAS1_SOA	; Set New Start of Arrays
-	STX	BAS1_EOA	; Set New End of Arrays
-
-	LDX	EOB+1
-
-	STX	BAS1_SOV+1	; Set New Start of Variables
-	STX	BAS1_SOA+1	; Set New Start of Arrays
-	STX	BAS1_EOA+1	; Set New End of Arrays
-
-.done4
-	; As most will be running BASIC 2/4 and also the SOV, SOA,
-	; and EOA pointers for BASIC 2/4 are within the Input Buffer
-	; memory for BASIC 1, it is safest to go ahead and set
-	; the new SOV, SOA, and EOA values there regardless of detected
-	; BASIC version.
-
-	; Load the current End of Basic Location
-	LDX	EOB			; Load End of Basic Location
-
-	; Set the new SOV, SOA, and EOA values.
-	STX	BAS4_SOV	; Set New Start of Variables
-	STX	BAS4_SOA	; Set New Start of Arrays
-	STX	BAS4_EOA	; Set New End of Arrays
-
-	LDX	EOB+1
-
-	STX	BAS4_SOV+1
-	STX	BAS4_SOA+1
-	STX	BAS4_EOA+1
-
-.doneEOB
-
-    ENDIF ; IFCONST BASIC
 
 	; Restore the Stack Pointer to the saved value.
 
@@ -898,3 +843,17 @@ RESETIO SUBROUTINE
 
 	ECHO "Program size in HEX: ", .-MYORG
 	ECHO "Program end location HEX: ", .
+
+
+;-----------------------------------------------------------------------
+; Variables: uninitialized, placed right after the code, not in the PRG
+CODEEND
+	SEG.U	VARS
+	ORG	CODEEND
+	INCLUDE	"vars.s"
+VARSEND
+	ECHO "Variables end location HEX: ", VARSEND
+    IF VARSEND > RAMTOP
+	ECHO "ERROR: variables end at", VARSEND, "past the top of RAM", RAMTOP
+	ERR
+    ENDIF

@@ -45,6 +45,9 @@ PIA1_CRA	EQU	$E811
 PIA1_CRB	EQU	$E813
 
 RXBUF		EQU $0300		; Ring buffer of recieved chars
+XBUF		EQU $027A		; 133-byte XMODEM packet buffer, in cassette
+					; buffer #1 (free while no tape is used),
+					; ends just below RXBUF
 
 PIA2_PB		EQU	$E822
 PIA2_CRA	EQU	$E821
@@ -76,19 +79,19 @@ BAS1_EOA		EQU	$0080	; 80/81 - End of Arrays Ptr
     IFCONST HIMEM
         IFCONST MEM8K
 MYORG		EQU	$0960 ; SYS 2400 (1,1375 bytes for BASIC)
-MYRORG		EQU	$1AFF
+RAMTOP		EQU	$2000
         ENDIF
         IFCONST MEM16K
 MYORG		EQU	 $2000 ; SYS 8192 (7,167 bytes for BASIC)
-MYRORG		EQU	 $3A34
+RAMTOP		EQU	$4000
         ENDIF
         IFCONST MEM32K
 MYORG		EQU	$5000 ; SYS 20480 (19,455 bytes for BASIC)
-MYRORG		EQU	$7000
+RAMTOP		EQU	$8000
         ENDIF
     ELSE
 MYORG		EQU	$0960 ; SYS 2400
-MYRORG		EQU	$1AFF
+RAMTOP		EQU	$2000	; Needs at least 8K
     ENDIF
 
 ; Start of BASIC on PET/CBM computers

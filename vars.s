@@ -1,6 +1,6 @@
 ; vars.s - Uninitialized variable definitions
 ;-------------------------------------------------------------------------------
-; This file is virtually positioned at some address
+; Placed right after the code (see the end of petterm.s)
 ; Nothing can be initialized here, just reserving addresses
 
 SERCNT	DS.B	1		; Current sample number
@@ -79,19 +79,13 @@ IRQB4HI	DS.B	1		; Hardware interrupt hi byte for BASIC 2/4
 SP	DS.B	1
 EXITFLG	DS.B	1		; Exit flag
     IFCONST BASIC
-FNAMEW	DS.B	1		; File name write pointer
-FNAMER	DS.B	1		; File name read pointer
-FNAME	DS.B	16		; File name pointer
 BTMP1	DS.B	1		; BASIC temp var
 ENDLO	DS.B	1		; BASIC end lo byte
 ENDHI	DS.B	1		; BASIC end hi byte
-EOB	DS.B	2		; Pointer to End of BASIC for loaded program
 ; XMODEM
-XBUF	DS.B	133		; 133 byte buffer for XMODEM packet
 XBUFIX	DS.B	1
 XCRC	DS.B	2
 XFINAL	DS.B	1
 XBLK	DS.B	1
 XERRCNT	DS.B	1
-XABRT	DS.B	1
     ENDIF

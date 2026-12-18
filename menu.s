@@ -167,7 +167,7 @@ DOMENU	SUBROUTINE
 	
 	;	 0123456789012345678901234567890123456789
 S_BANNER
-	DC.B	"PETTERM v0.7.0        CHARTREUSE - 2020",13,10
+	DC.B	"PETTERM v0.7.1        CHARTREUSE - 2020",13,10
 	DC.B	"--------------------+ K0FFY        2022",13,10
 	DC.B	"                    +------------------",13,10,10,0
 S_MENU

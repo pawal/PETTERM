@@ -48,103 +48,94 @@ SAVELOAD SUBROUTINE
 	LDY	#2
 	JSR	GOTOXY
 
-	JSR	XINITRX		; initial XMODEM transmission
-	JSR	XRECV		; receive first block of data
-
-	LDX	XABRT
-	CPX	#1			; check abort flag
-	BEQ	.lmenu		; return to menu
-
-	LDX	#2
-	LDA	XBUF,X
+	; Always load at the start of BASIC. The file's own load
+	; address (its first 2 data bytes) is skipped.
+	LDA	#<SOB
 	STA	PTRLO
-	INX
-	LDA	XBUF,X
-	STA	PTRHI		
-	INX
+	LDA	#>SOB
+	STA	PTRHI
 
-	STX	XBUFIX		; set buffer index to first program byte after reading memory start loc
+	JSR	XINITRX		; ask the sender to start
+	JSR	XRECV		; receive first block of data
+	LDX	XFINAL
+	BNE	.lempty		; EOT before any data
+	LDX	#4		; skip the 2-byte load address
 
 .lloop				; Load BASIC loop
+	; Stop before we overwrite PETTERM itself.
+	; shortcut: the padding of the last block counts too, so a program
+	; ending less than 128 bytes below MYORG is refused.
+	LDA	PTRLO
+	CMP	#<MYORG
+	LDA	PTRHI
+	SBC	#>MYORG
+	BCS	.ltoobig	; PTR >= MYORG
 
-	LDX	XBUFIX
 	LDA	XBUF,X
-	INC	XBUFIX
-
-	;TAX	; Debug print
-	;JSR	HEXOUT
-	;TXA
-
 	LDY	#0
 	STA	(PTRLO),Y
+	INC	PTRLO		; increment BASIC ptr
+	BNE	.lnext
+	INC	PTRHI
+.lnext
+	INX
+	CPX	#$82		; end of the 128 data bytes?
+	BNE	.lloop
 
-	LDX	XBUFIX
-	CPX	#$82		; check for end of buffer
-	BNE .inc16a
+	JSR	XRECV		; next block, or EOT
+	LDX	XFINAL
+	BNE	.ldone
+	LDX	#2		; data starts at XBUF+2
+	BNE	.lloop		; always
 
-	; finished loading the block
+.ltoobig
+	LDA	#"M"		; out of memory
+	JMP	XERROR
+.lempty
+	LDA	#"E"		; empty file
+	JMP	XERROR
 
-	LDX	XFINAL		; was it the final block?
-	CPX	#1
-	BEQ	.ldone
-
-	; it was not the final block
-
-	LDX	#2
-	STX	XBUFIX		; reset buffer index
-	JSR	XRECV		; receive next block of data
-
-.inc16a
-; increment BASIC ptr
-	INC	PTRLO
-	BNE	.inc16ena
-	INC	PTRLO+1
-.inc16ena
-
-	LDX	XABRT
-	CPX	#1			; check abort flag
-	BEQ	.ldone
-
-	JMP .lloop
-
-; end of BASIC LOAD code
 .ldone
-	; Save the current End of Basic Location
+	; PTR is one past the last byte stored. Tell BASIC the program
+	; ends there, so its variables start after it.
+
+	; If $7A/$7B holds $0401 (start of BASIC) this is BASIC 1.
+	LDX	$007A
+	CPX	#<SOB
+	BNE	.lbas4
+	LDX	$007B
+	CPX	#>SOB
+	BNE	.lbas4
+
 	LDX	PTRLO
-	STX	EOB
-	LDX	PTRLO+1
-	STX	EOB+1
-	
+	STX	BAS1_SOV	; Set New Start of Variables
+	STX	BAS1_SOA	; Set New Start of Arrays
+	STX	BAS1_EOA	; Set New End of Arrays
+	LDX	PTRHI
+	STX	BAS1_SOV+1
+	STX	BAS1_SOA+1
+	STX	BAS1_EOA+1
+
+.lbas4
+	; The BASIC 2/4 pointers are in BASIC 1's input buffer, so it
+	; is safe to set them whatever the BASIC version.
+	LDX	PTRLO
+	STX	BAS4_SOV	; Set New Start of Variables
+	STX	BAS4_SOA	; Set New Start of Arrays
+	STX	BAS4_EOA	; Set New End of Arrays
+	LDX	PTRHI
+	STX	BAS4_SOV+1
+	STX	BAS4_SOA+1
+	STX	BAS4_EOA+1
+
 	LDA	#<L_DONE
 	LDY	#>L_DONE
 	JSR	PRINTSTR
-
-; exit to menu
-.lmenu
 	RTS
-
-.lnorx
-	LDA	KBDNEW
-	BEQ	.lnokey
-	LDA	#$0
-	STA	KBDNEW
-
-	LDA	KBDBYTE
-	BMI	.ltrmkey	; Key's above $80 are special keys for the terminal
-.ltrmkey
-	CMP	#$F0		; $F0 - Menu key
-	BEQ	.lmenu
-	JMP	.lloop
-
-.lnokey
-	JMP	.lloop
 
 .bsave
 	LDA	#0
 	STA	SAVEB		; Clear BASIC save flag
-	STA	FNAMEW
-	STA	FNAMER
-	STA	FNAME
 
 	JSR	CLRSCR
 
@@ -155,6 +146,10 @@ SAVELOAD SUBROUTINE
 	LDA	#<S_WAIT
 	LDY	#>S_WAIT
 	JSR	PRINTSTR
+
+	LDX	#0
+	LDY	#2
+	JSR	GOTOXY
 
 ; Begin Saving
 
@@ -199,7 +194,7 @@ SAVELOAD SUBROUTINE
 
 	LDA	ENDHI		; restore value in accumulator
 
-.read2				
+.read2
 
 	LDX	BTMP1
 	CPX	#0
@@ -264,13 +259,13 @@ L_PROMPT
 	DC.B	"HIT ANY KEY WHEN SENDER IS READY. ",0
 
 S_WAIT
-	DC.B	"SENDING PROGRAM DATA... ",0
+	DC.B	"SENDING... CLR/HOME CANCELS",0
 
 S_DONE
 	DC.B	"SAVING DONE!",0
 
 L_WAIT
-	DC.B	"WAITING FOR PROGRAM DATA... ",0
+	DC.B	"RECEIVING... CLR/HOME CANCELS",0
 
 L_DONE
 	DC.B	"LOADING DONE!",0
