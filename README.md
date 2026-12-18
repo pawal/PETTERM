@@ -7,6 +7,23 @@ Written by Hayden Kroepfl (Chartreuse) 2017-2022
 
 BASIC Save/Load and XMODEM extensions by Adam Whitney (K0FFY) 2022
 
+## About this fork
+
+This is a fork of [ChartreuseK/PETTERM](https://github.com/ChartreuseK/PETTERM).
+The bugs fixed here were found and fixed with the help of an LLM (Claude, by Anthropic),
+and the fixes are covered by tests that run PETTERM in a 6502 emulator.
+What changed is listed under 0.7.1 in the changelog at the top of `petterm.s`. In short:
+
+- XMODEM works in the default and 8K builds. Their variables used to overwrite the
+  XMODEM CRC table, so every transfer failed.
+- [X] EXIT returns to BASIC at once.
+- XMODEM load no longer stores repeated or damaged blocks, and stops before a large
+  program would overwrite PETTERM itself.
+- XMODEM load and save can be cancelled with CLR/HOME and no longer hang on errors.
+- Window-title escape codes no longer freeze the screen.
+- Insert/delete character and vertical/horizontal position escape codes are fixed.
+- The SYS addresses for the high-memory builds below are corrected.
+
 ## Latest Updates
 
 PETTERM can now handle 2400 baud, along with much improved ANSI terminal compatibility.
@@ -98,19 +115,32 @@ Basic:
 
 The higher memory versions with the BASIC save/load extension
 
-- petterm8K_40G.prg - 40 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 3200)
-- petterm8K_80G.prg - 80 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 3200)
-- petterm8K_40B.prg - 40 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 3200)
-- petterm8K_80B.prg - 80 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 3200)
+- petterm8K_40G.prg - 40 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 2400)
+- petterm8K_80G.prg - 80 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 2400)
+- petterm8K_40B.prg - 40 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 2400)
+- petterm8K_80B.prg - 80 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 2400)
 - petterm16K_40G.prg - 40 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 8192)
 - petterm16K_80G.prg - 80 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 8192)
 - petterm16K_40B.prg - 40 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 8192)
 - petterm16K_80B.prg - 80 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 8192)
-- petterm32K_40G.prg - 40 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 24576)
-- petterm32K_80G.prg - 80 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 24576)
-- petterm32K_40B.prg - 40 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 24576)
-- petterm32K_80B.prg - 80 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 24576)
+- petterm32K_40G.prg - 40 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 20480)
+- petterm32K_80G.prg - 80 column PETs with graphics keyboard, BASIC save/load, higher memory version (SYS 20480)
+- petterm32K_40B.prg - 40 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 20480)
+- petterm32K_80B.prg - 80 column PETs with business keyboard, BASIC save/load, higher memory version (SYS 20480)
 
 PRG files are the native programs, can be added to a tape or disk image
 
 TAP files are tape images
+
+## Building and testing
+
+Building needs the [DASM](https://dasm-assembler.github.io/) assembler (`brew install dasm` on macOS):
+
+    make            # build/petterm.prg
+    make all basic  # all variants
+
+The tests assemble PETTERM and run it in a 6502 emulator, then check what it
+draws on the screen and sends over the serial line. They need Python 3 and
+[py65](https://github.com/mnaberez/py65) (`pip install py65`):
+
+    make test

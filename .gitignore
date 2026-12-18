@@ -5,3 +5,4 @@ TAPs/
 notes/
 *.lst
 *.prg
+__pycache__/
