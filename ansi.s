@@ -14,8 +14,14 @@ ANSICH	SUBROUTINE
 	CMP	#$1B		; ESC
 	BEQ	.enter
 	LDX	ANSIINOS
-	BNE	.ignore		; Ignore characters inside OS strings
+	BNE	.instr		; Inside an OS string
 	JMP	PRINTCH		; Otherwise handle normally
+.instr
+	CMP	#$07		; BEL ends an OS string
+	BNE	.ignore		; Ignore the rest
+	LDA	#0
+	STA	ANSIINOS
+	RTS
 .enter
 	INC	ANSIIN		; Indicate we're in an escape sequence
 	LDX	#ANSISTKL	
@@ -52,10 +58,11 @@ ANSICH	SUBROUTINE
 .enteros
 	LDA	#$FF
 	STA	ANSIINOS	; We're in an OS string
-	RTS
+	BNE	.exit		; Leave escape mode so a BEL is seen (always)
 .endos
-	INC	ANSIINOS
-	RTS
+	LDA	#0
+	STA	ANSIINOS	; ESC \ ends an OS string
+	BEQ	.exit		; (always)
 .csi
 	; We're in a CSI escape sequence
 	CMP	#$40		; $40 <= x
@@ -184,11 +191,17 @@ CSITBL:
 ; @ - Insert characters (copy forward to end of line)
 A_INSCHR	SUBROUTINE
 	BNE	.nofix1
-	INC	ANSISTK+0	; 
+	INC	ANSISTK+0	; 0 means 1
 .nofix1
-	; TODO: Cap count to SCRCOL-COL
-
-
+	LDA	#SCRCOL		; Room left on this line = SCRCOL-COL
+	SEC
+	SBC	COL
+	BEQ	.done		; Cursor is past the last column
+	STA	TMP1
+	CMP	ANSISTK+0
+	BCS	.capped
+	STA	ANSISTK+0	; Insert at most the room left
+.capped
 	LDA	CURLOC
 	CLC
 	ADC	ANSISTK+0
@@ -197,26 +210,26 @@ A_INSCHR	SUBROUTINE
 	ADC	#0
 	STA	TMPA+1		; TMPA is now the destination, CURLOC is source
 
-	LDA	#SCRCOL		; Number of bytes to copy = SCRCOL-COL-count
-	SEC
-	SBC	COL
+	LDA	TMP1		; Bytes to move = room - count
 	SEC
 	SBC	ANSISTK+0
-	TAY			; Number of bytes to copY
+	BEQ	.clear		; Nothing to move
+	TAY
+	DEY			; Index of the last byte to move
 .copyl
-	LDA	(CURLOC),Y	; Copy forward till we're copying from the current character
-	STA	(TMPA),Y	
+	LDA	(CURLOC),Y	; Copy from the end of the line backwards
+	STA	(TMPA),Y
 	DEY
-	BPL	.copyl		; We've now copied forward all the characters, replace new with fill
-	; Clear count characters
-	LDA	#$20		; Clear fill character
+	BPL	.copyl
+.clear
+	LDA	#$20		; Clear count characters
 	LDY	ANSISTK+0
 	DEY
 .clrl
 	STA	(CURLOC),Y
 	DEY
 	BPL	.clrl
-	
+.done
 	RTS
 
 ;----------------------------------------------
@@ -623,9 +636,17 @@ A_DELLINE	SUBROUTINE
 ; P - Delete characters (within line)
 A_DELCHR	SUBROUTINE
 	BNE	.nofix
-	INC	ANSISTK+0	; 
+	INC	ANSISTK+0	; 0 means 1
 .nofix
-
+	LDA	#SCRCOL		; Room left on this line = SCRCOL-COL
+	SEC
+	SBC	COL
+	BEQ	.done		; Cursor is past the last column
+	TAX			; X = bytes from the cursor to the end of line
+	CMP	ANSISTK+0
+	BCS	.capped
+	STA	ANSISTK+0	; Delete at most the room left
+.capped
 	LDA	CURLOC
 	CLC
 	ADC	ANSISTK+0
@@ -634,27 +655,23 @@ A_DELCHR	SUBROUTINE
 	ADC	#0
 	STA	TMPA+1		; TMPA is now the source, CURLOC is dest
 
-	LDA	#SCRCOL		; Number of bytes to copy = SCRCOL-COL-count
-	SEC
-	SBC	COL
-	TAX			; Number of bytes to copy + count
-
 	LDY	#0
 .copyl
-	LDA	(TMPA),Y	; Copy backward till we're copying from the end
-	STA	(CURLOC),Y	; of the line
+	CPX	ANSISTK+0	; Only 'count' bytes left? Clear them
+	BEQ	.clear
+	LDA	(TMPA),Y	; Copy the rest of the line left
+	STA	(CURLOC),Y
 	INY
 	DEX
-	CPX	ANSISTK+0	; Go till we hit the end of the line for copying
-	BNE	.copyl		; X will be number of bytes to clear when we hit the end
-	; Clear to the end of the line
+	BNE	.copyl		; (always: X > count >= 1 here)
+.clear
 	LDA	#$20		; Clear fill character
 .clrl
 	STA	(CURLOC),Y
 	INY
 	DEX
 	BNE	.clrl
-	
+.done
 	RTS
 
 
@@ -730,9 +747,9 @@ A_SCRDOWN	SUBROUTINE
 A_HABS		SUBROUTINE
 	STY	ANSISTK+1
 	LDY	ROW
+	INY			; A_CURABS wants a 1-based row
 	STY	ANSISTK+0
 	JMP	A_CURABS
-	RTS
 
 ;----------------------------------------------
 ; a - Horizontal Pos rel. 
@@ -758,6 +775,7 @@ A_REPEAT	SUBROUTINE
 ; d - Vertical pos abs.
 A_VABS		SUBROUTINE
 	LDX	COL
+	INX			; A_CURABS wants a 1-based column
 	STX	ANSISTK+1
 	CPY	#0		; Reset flags
 	JMP	A_CURABS

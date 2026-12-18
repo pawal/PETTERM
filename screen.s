@@ -217,11 +217,11 @@ PUTCH	SUBROUTINE
 SCRCONV	SUBROUTINE
 	CMP	#$41		; <$41 don't adjust
 	BCC	.done
-	CMP	#$5A		; $41 to $5A are 'uppercase' letters
+	CMP	#$5B		; $41 to $5A are 'uppercase' letters
 	BCC	.upper
 	CMP	#$61
 	BCC	.done		; $5B to 60 don't need case conversion
-	CMP	#$7A		; $60 to $7A are 'lowercase' letters
+	CMP	#$7B		; $61 to $7A are 'lowercase' letters
 	BCC	.lower
 	BPL	.done		; 7B to 7F don't need case conversion
 	; >$80, map to arbitrary inverted screen codes
