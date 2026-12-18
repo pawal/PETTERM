@@ -12,17 +12,8 @@ BASIC Save/Load and XMODEM extensions by Adam Whitney (K0FFY) 2022
 This is a fork of [ChartreuseK/PETTERM](https://github.com/ChartreuseK/PETTERM).
 The bugs fixed here were found and fixed with the help of an LLM (Claude, by Anthropic),
 and the fixes are covered by tests that run PETTERM in a 6502 emulator.
-What changed is listed under 0.7.1 in the changelog at the top of `petterm.s`. In short:
-
-- XMODEM works in the default and 8K builds. Their variables used to overwrite the
-  XMODEM CRC table, so every transfer failed.
-- [X] EXIT returns to BASIC at once.
-- XMODEM load no longer stores repeated or damaged blocks, and stops before a large
-  program would overwrite PETTERM itself.
-- XMODEM load and save can be cancelled with CLR/HOME and no longer hang on errors.
-- Window-title escape codes no longer freeze the screen.
-- Insert/delete character and vertical/horizontal position escape codes are fixed.
-- The SYS addresses for the high-memory builds below are corrected.
+The biggest fix: XMODEM now works in the default and 8K builds. What changed is
+listed under 0.7.1 in [CHANGELOG.md](CHANGELOG.md).
 
 ## Latest Updates
 
